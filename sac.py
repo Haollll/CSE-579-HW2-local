@@ -11,6 +11,15 @@ class SACAgent(GenericACAgent):
         # Get the two Q values from the double Q function critic and take the minimum value. Then calculate the actor loss which
         # is defined by self.alpha * log_prob - actor_Q. Make sure that gradient does not flow through the alpha parameter.
 
+        dist = self.actor(obs)
+        action = dist.rsample()
+        log_prob = dist.log_prob(action).sum(-1, keepdim=True)
+
+        Q1 , Q2 = self.critic(obs , action)
+        actor_Q = torch.min(Q1 , Q2)
+
+
+        actor_loss = (self.alpha.detach() * log_prob - actor_Q).mean()
         
         #========== TODO: end ==========
         # optimize the actor
@@ -43,7 +52,18 @@ class SACAgent(GenericACAgent):
         # Sample the current Q1 and Q2 values of the current state using the critic, and regress onto the target Q.
         # The loss is mse(Q1, targetQ) + mse(Q2 + target Q)
 
-        
+        with torch.no_grad():
+            next_dist     = self.actor(next_obs)
+            next_action   = next_dist.rsample()
+            next_log_prob = next_dist.log_prob(next_action).sum(-1, keepdim=True)
+            
+            target_Q1, target_Q2 = self.critic_target(next_obs, next_action)
+            target_V  = torch.min(target_Q1, target_Q2) - self.alpha.detach() * next_log_prob
+            target_Q  = reward + (not_done_no_max * self.discount * target_V)
+
+        Q1, Q2      = self.critic(obs, action)
+        critic_loss = F.mse_loss(Q1, target_Q) + F.mse_loss(Q2, target_Q)
+
         #========== TODO: end ==========
         # Optimize the critic
         self.critic_optimizer.zero_grad()

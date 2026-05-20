@@ -5,6 +5,7 @@ import gymnasium as gym
 import numpy as np
 import torch
 import os
+import matplotlib.pyplot as plt
 import sac
 from agents import train_agent
 from utils import ReplayBuffer
@@ -24,6 +25,8 @@ if __name__ == '__main__':
     parser.add_argument('--render', action='store_true', default=False)
     parser.add_argument('--env', type=str, default="pendulum", help='choose environment, pendulum or ant')
     parser.add_argument('--seed', type=int, default=0, help='random seed')
+    parser.add_argument('--no_target', action='store_true', default=False,
+                        help='AC only: use current critic instead of target network')
     args = parser.parse_args()
     args.task = {'policy_gradient': 'pg', 'ac': 'actor_critic'}.get(args.task, args.task)
     if args.render:
@@ -70,8 +73,8 @@ if __name__ == '__main__':
         baseline.to(device)
 
         # Training hyperparameters
-        num_epochs = 100
-        batch_size = 64
+        num_epochs = 300
+        batch_size = 100
         gamma = 0.99
         baseline_train_batch_size = 64
         baseline_num_epochs = 5
@@ -81,14 +84,15 @@ if __name__ == '__main__':
             # Train policy gradient
             simulate_policy_pg(env, policy, baseline, num_epochs=num_epochs, batch_size=batch_size,
                                gamma=gamma, baseline_train_batch_size=baseline_train_batch_size, device=device,
-                               baseline_num_epochs=baseline_num_epochs, print_freq=print_freq, render=args.render)
+                               baseline_num_epochs=baseline_num_epochs, print_freq=print_freq, render=args.render,
+                               save_fig_path=f'pg_{args.env}_reward.png')
             torch.save(policy.state_dict(), f'pg_{args.env}_final.pth')
         else:
             print('loading pretrained pg')
             policy.load_state_dict(torch.load(f'pg_{args.env}_final.pth'))
         evaluate(env, policy, num_validation_runs=100, render=args.render)
     else:
-        num_train_steps = 30_000
+        num_train_steps = 100_000 if args.env == 'ant' else 30_000
         num_seed_steps = 5000
         eval_frequency = 10_000
         num_eval_episodes = 10
@@ -98,6 +102,7 @@ if __name__ == '__main__':
         batch_size = 256
         discount_factor = 0.99
         if args.task == 'actor_critic':
+            use_target = not args.no_target
             agent = ActorCriticAgent(
                 obs_dim=obs_size,
                 action_dim=ac_size,
@@ -111,7 +116,8 @@ if __name__ == '__main__':
                 hidden_dim=hidden_dim,
                 hidden_depth=hidden_depth,
                 double_critic=False,
-                temperature=False
+                temperature=False,
+                use_target=use_target
             )
 
         elif args.task == "sac":
@@ -145,6 +151,21 @@ if __name__ == '__main__':
                             eval_frequency=eval_frequency,
                             num_eval_episodes=num_eval_episodes,
                             replay_buffer=replay_buffer))
+
+            # plot
+            if args.task == 'actor_critic':
+                fig_name = f'{args.task}_{args.env}_{"no_target" if args.no_target else "with_target"}_reward.png'
+                title = f"{args.task} - {args.env} ({'no target' if args.no_target else 'with target'}) Training Reward"
+            else:
+                fig_name = f'{args.task}_{args.env}_reward.png'
+                title = f"{args.task} - {args.env} Training Reward"
+            plt.figure()
+            plt.plot(batch_reward)
+            plt.xlabel("Training Step (x logging frequency)")
+            plt.ylabel("Batch Reward")
+            plt.title(title)
+            plt.savefig(fig_name)
+            print(f"fig saved in {fig_name}")
 
             agent.save(f'{args.task}_{args.env}_final.pth')
         else:

@@ -3,6 +3,7 @@ import numpy as np
 from torch import optim
 from utils import log_density
 from rollouts import rollout
+import matplotlib.pyplot as plt
 
 
 def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, gamma=0.99, baseline_train_batch_size=64,
@@ -21,9 +22,12 @@ def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, g
         # Hint: This is easy to do if you go backwards in time and sum up the reward as a running sum.
         # Hint: Remember that return to go is return = r[t] + gamma*r[t+1] + gamma^2*r[t+2] + .... Don't forget the discount!
 
+        running_return = 0
+        for t in reversed(range(len(rewards_singletraj))):
+            running_return = rewards_singletraj[t] + gamma * running_return
+            returns_singletraj[t] = running_return
 
-
-        # returns_singletraj = ...
+        # returns_singletraj = ...  
         #========== TODO: END ==========
         states_all.append(states_singletraj)
         actions_all.append(actions_singletraj)
@@ -36,6 +40,8 @@ def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, g
     # Hint: (return - return.mean()) / (return.std() + EPS), where EPS is a small constant for numerics
     # TODO start
     # returns = ...
+    EPS = 1e-8
+    returns = (returns - returns.mean()) / (returns.std()+EPS)
     # TODO end
 
     criterion = torch.nn.MSELoss()
@@ -56,8 +62,8 @@ def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, g
             # 2 lines of code
             # Hint: baseline is a callable function
             
-
-
+            baseline_pred = baseline(inputs)
+            loss = criterion(baseline_pred.squeeze(), target)
 
             #========== TODO: END ==========
             baseline_optim.zero_grad()
@@ -74,7 +80,9 @@ def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, g
     # Hint: Then simply compute the surrogate objective by taking the objective as -log prob * (return - baseline)
     # Hint: You can then use standard pytorch machinery to take *one* gradient step on the policy
 
-
+    returns_tensor = torch.Tensor(returns).to(device)
+    advange = returns_tensor - baseline_pred.squeeze().detach()
+    loss = (-log_policy * advange).mean()
     
     #========== TODO: END ==========
     policy_optim.zero_grad()
@@ -86,9 +94,11 @@ def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, g
 
 # Training loop for policy gradient
 def simulate_policy_pg(env, policy, baseline, num_epochs=200, batch_size=100,
-                       gamma=0.99, baseline_train_batch_size=64, baseline_num_epochs=5, print_freq=10, device = "cuda", render=False):
+                       gamma=0.99, baseline_train_batch_size=64, baseline_num_epochs=5, print_freq=10, device="cuda", render=False, save_fig_path="pg_reward.png"):
     policy_optim = optim.Adam(policy.parameters())
     baseline_optim = optim.Adam(baseline.parameters())
+
+    reward_history = [] 
 
     for iter_num in range(num_epochs):
         sample_trajs = []
@@ -101,12 +111,23 @@ def simulate_policy_pg(env, policy, baseline, num_epochs=200, batch_size=100,
                 render=False)
             sample_trajs.append(sample_traj)
 
+        rewards_np = np.mean(np.asarray([traj['rewards'].sum() for traj in sample_trajs]))
+        path_length = np.max(np.asarray([traj['rewards'].shape[0] for traj in sample_trajs]))
+
+        reward_history.append(rewards_np)  
+
         # Logging returns occasionally
         if iter_num % print_freq == 0:
-            rewards_np = np.mean(np.asarray([traj['rewards'].sum() for traj in sample_trajs]))
-            path_length = np.max(np.asarray([traj['rewards'].shape[0] for traj in sample_trajs]))
             print("Episode: {}, reward: {}, max path length: {}".format(iter_num, rewards_np, path_length))
 
         # Training model
         train_model(policy, baseline, sample_trajs, policy_optim, baseline_optim, device, gamma=gamma,
                     baseline_train_batch_size=baseline_train_batch_size, baseline_num_epochs=baseline_num_epochs)
+
+    plt.figure()
+    plt.plot(reward_history)
+    plt.xlabel("Episode")
+    plt.ylabel("Average Reward")
+    plt.title("Policy Gradient Training Reward")
+    plt.savefig(save_fig_path)
+    print(f"fig saved in {save_fig_path}")
