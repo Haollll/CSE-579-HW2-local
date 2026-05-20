@@ -12,6 +12,8 @@ conda activate cse542a1
 ### Policy Gradient
 ```bash
 python main.py --task pg --env pendulum
+python main.py --task pg --env pendulum --no_baseline
+python main.py --task pg --env pendulum --no_normalize
 ```
 
 ### Actor Critic
