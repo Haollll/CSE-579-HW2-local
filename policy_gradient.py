@@ -40,8 +40,9 @@ def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, g
     # Hint: (return - return.mean()) / (return.std() + EPS), where EPS is a small constant for numerics
     # TODO start
     # returns = ...
-    EPS = 1e-8
-    returns = (returns - returns.mean()) / (returns.std()+EPS)
+    if use_normalize:
+        EPS = 1e-8
+        returns = (returns - returns.mean()) / (returns.std()+EPS)
     # TODO end
 
     criterion = torch.nn.MSELoss()
@@ -81,8 +82,11 @@ def train_model(policy, baseline, trajs, policy_optim, baseline_optim, device, g
     # Hint: You can then use standard pytorch machinery to take *one* gradient step on the policy
 
     returns_tensor = torch.Tensor(returns).to(device)
-    advange = returns_tensor - baseline_pred.squeeze().detach()
-    loss = (-log_policy * advange).mean()
+    if use_baseline:
+        advantage = returns_tensor - baseline_pred.squeeze().detach()
+    else:
+        advantage = returns_tensor
+    loss = (-log_policy * advantage).mean()
     
     #========== TODO: END ==========
     policy_optim.zero_grad()

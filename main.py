@@ -27,6 +27,10 @@ if __name__ == '__main__':
     parser.add_argument('--seed', type=int, default=0, help='random seed')
     parser.add_argument('--no_target', action='store_true', default=False,
                         help='AC only: use current critic instead of target network')
+    parser.add_argument('--no_baseline', action='store_true', default=False,
+                        help='PG only: disable baseline subtraction')
+    parser.add_argument('--no_normalize', action='store_true', default=False,
+                        help='PG only: disable return normalization')
     args = parser.parse_args()
     args.task = {'policy_gradient': 'pg', 'ac': 'actor_critic'}.get(args.task, args.task)
     if args.render:
@@ -82,10 +86,17 @@ if __name__ == '__main__':
 
         if not args.test:
             # Train policy gradient
+            label = 'normal'
+            if args.no_baseline:
+                label = 'no_baseline'
+            elif args.no_normalize:
+                label = 'no_normalize'
             simulate_policy_pg(env, policy, baseline, num_epochs=num_epochs, batch_size=batch_size,
                                gamma=gamma, baseline_train_batch_size=baseline_train_batch_size, device=device,
                                baseline_num_epochs=baseline_num_epochs, print_freq=print_freq, render=args.render,
-                               save_fig_path=f'pg_{args.env}_reward.png')
+                               save_fig_path=f'pg_{args.env}_{label}_reward.png',
+                               use_baseline=not args.no_baseline,
+                               use_normalize=not args.no_normalize)
             torch.save(policy.state_dict(), f'pg_{args.env}_final.pth')
         else:
             print('loading pretrained pg')
